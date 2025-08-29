@@ -12,9 +12,12 @@ import (
 func main() {
 	fmt.Println("=== AsyncWriter 高性能示例 ===")
 
-	// 1. 启用异步日志
-	writers.EnableAsyncLog()
-	defer writers.DisableAsyncLog()
+	// 1. 创建异步日志写入器
+	asyncWriter := writers.NewAsyncWriter(log.Writer())
+	defer asyncWriter.Close()
+
+	// 设置为日志输出
+	log.SetWriter(asyncWriter)
 
 	fmt.Println("🚀 异步日志已启用，开始性能测试...")
 
@@ -82,18 +85,22 @@ func multiThreadTest() {
 func customConfigTest() {
 	fmt.Println("\n⚙️  自定义配置测试...")
 
-	// 先禁用当前的异步日志
-	writers.DisableAsyncLog()
-
-	// 使用自定义配置
+	// 使用自定义配置创建AsyncWriter
 	config := writers.AsyncConfig{
-		BufferSize: 100000,               // 更大缓冲区
-		BatchSize:  2000,                 // 更大批量
-		FlushTime:  5 * time.Millisecond, // 更快刷新
+		BufferSize:           100000,               // 更大缓冲区
+		BatchSize:            2000,                 // 更大批量
+		FlushTime:            5 * time.Millisecond, // 更快刷新
+		BackpressureStrategy: writers.DefaultBlockWriteStrategy,
+		MaxBufferSize:        200000,
 	}
 
-	writers.EnableAsyncLogWithConfig(config)
-	defer writers.DisableAsyncLog()
+	asyncWriter := writers.NewAsyncWriterWithConfig(log.Writer(), config)
+	defer asyncWriter.Close()
+
+	// 设置为日志输出
+	originalWriter := log.Writer()
+	log.SetWriter(asyncWriter)
+	defer log.SetWriter(originalWriter)
 
 	// 测试自定义配置性能
 	const iterations = 50000
@@ -113,25 +120,21 @@ func customConfigTest() {
 }
 
 func showStats() {
-	fmt.Println("\n📈 统计信息:")
-
-	writes, dropped, bytes := writers.GetAsyncStats()
-	fmt.Printf("   总写入: %d 条消息\n", writes)
-	fmt.Printf("   丢弃数量: %d 条消息\n", dropped)
-	fmt.Printf("   总字节数: %d 字节 (%.2f MB)\n", bytes, float64(bytes)/1024/1024)
-
-	if dropped > 0 {
-		dropRate := float64(dropped) / float64(writes+dropped) * 100
-		fmt.Printf("   丢弃率: %.2f%%\n", dropRate)
-	}
+	fmt.Println("\n📈 异步日志演示完成")
 }
 
 // 模拟真实业务场景
 func simulateRealWorldScenario() {
 	fmt.Println("\n🌍 真实业务场景模拟...")
 
-	writers.EnableAsyncLog()
-	defer writers.DisableAsyncLog()
+	// 创建异步写入器
+	asyncWriter := writers.NewAsyncWriter(log.Writer())
+	defer asyncWriter.Close()
+
+	// 设置为日志输出
+	originalWriter := log.Writer()
+	log.SetWriter(asyncWriter)
+	defer log.SetWriter(originalWriter)
 
 	// 模拟Web服务器处理请求
 	var wg sync.WaitGroup

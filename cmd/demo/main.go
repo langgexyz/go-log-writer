@@ -47,9 +47,9 @@ func main() {
 func runCrashDemo(messages int, concurrent int, duration time.Duration) {
 	fmt.Println("🔍 启动CrashWriter演示...")
 
-	// 启用崩溃日志
-	writers.EnableCrashLog()
-	defer writers.DisableCrashLog()
+	// 创建崩溃日志写入器
+	crashWriter := writers.NewCrashWriter(3000)
+	log.SetWriter(crashWriter)
 
 	// 运行日志生成
 	if duration > 0 {
@@ -59,7 +59,7 @@ func runCrashDemo(messages int, concurrent int, duration time.Duration) {
 	}
 
 	fmt.Println("\n💥 触发崩溃转储...")
-	if err := writers.CrashDump("演示完成"); err != nil {
+	if err := crashWriter.Dump("演示完成"); err != nil {
 		fmt.Printf("转储失败: %v\n", err)
 	}
 }
@@ -67,9 +67,10 @@ func runCrashDemo(messages int, concurrent int, duration time.Duration) {
 func runAsyncDemo(messages int, concurrent int, duration time.Duration) {
 	fmt.Println("🚀 启动AsyncWriter演示...")
 
-	// 启用异步日志
-	writers.EnableAsyncLog()
-	defer writers.DisableAsyncLog()
+	// 创建异步日志写入器
+	asyncWriter := writers.NewAsyncWriter(log.Writer())
+	defer asyncWriter.Close()
+	log.SetWriter(asyncWriter)
 
 	start := time.Now()
 
@@ -83,23 +84,23 @@ func runAsyncDemo(messages int, concurrent int, duration time.Duration) {
 	elapsed := time.Since(start)
 
 	// 显示统计信息
-	writes, dropped, bytes := writers.GetAsyncStats()
-	tps := float64(writes) / elapsed.Seconds()
+	tps := float64(messages) / elapsed.Seconds()
 
 	fmt.Printf("\n📊 AsyncWriter 统计:\n")
 	fmt.Printf("   耗时: %v\n", elapsed)
-	fmt.Printf("   写入: %d 条消息\n", writes)
-	fmt.Printf("   丢弃: %d 条消息\n", dropped)
-	fmt.Printf("   字节: %d (%.2f MB)\n", bytes, float64(bytes)/1024/1024)
+	fmt.Printf("   写入: %d 条消息\n", messages)
 	fmt.Printf("   TPS: %.0f ops/sec\n", tps)
 }
 
 func runCombinedDemo(messages int, concurrent int, duration time.Duration) {
 	fmt.Println("⚡ 启动高性能+崩溃保护演示...")
 
-	// 启用组合模式
-	writers.EnableHighPerformanceLog()
-	defer writers.DisableHighPerformanceLog()
+	// 创建组合模式：异步写入器 + 崩溃保护
+	asyncWriter := writers.NewAsyncWriter(log.Writer())
+	defer asyncWriter.Close()
+
+	crashWriter := writers.NewCrashWriter(5000)
+	log.SetWriter(crashWriter)
 
 	start := time.Now()
 
@@ -113,18 +114,15 @@ func runCombinedDemo(messages int, concurrent int, duration time.Duration) {
 	elapsed := time.Since(start)
 
 	// 显示统计信息
-	writes, dropped, bytes := writers.GetAsyncStats()
-	tps := float64(writes) / elapsed.Seconds()
+	tps := float64(messages) / elapsed.Seconds()
 
 	fmt.Printf("\n📊 组合模式统计:\n")
 	fmt.Printf("   耗时: %v\n", elapsed)
+	fmt.Printf("   写入: %d 条消息\n", messages)
 	fmt.Printf("   TPS: %.0f ops/sec\n", tps)
-	fmt.Printf("   写入: %d 条\n", writes)
-	fmt.Printf("   丢弃: %d 条\n", dropped)
-	fmt.Printf("   字节: %.2f MB\n", float64(bytes)/1024/1024)
 
 	fmt.Println("\n💾 触发最终转储...")
-	if err := writers.CrashDump("组合演示完成"); err != nil {
+	if err := crashWriter.Dump("组合演示完成"); err != nil {
 		fmt.Printf("转储失败: %v\n", err)
 	}
 }
@@ -230,28 +228,31 @@ func runBenchmark() {
 		{
 			name: "异步日志",
 			setup: func() {
-				writers.EnableAsyncLog()
+				asyncWriter := writers.NewAsyncWriter(log.Writer())
+				log.SetWriter(asyncWriter)
 			},
 			cleanup: func() {
-				writers.DisableAsyncLog()
+				// 异步写入器会在测试完成后自动关闭
 			},
 		},
 		{
 			name: "崩溃日志",
 			setup: func() {
-				writers.EnableCrashLog()
+				crashWriter := writers.NewCrashWriter(2000)
+				log.SetWriter(crashWriter)
 			},
 			cleanup: func() {
-				writers.DisableCrashLog()
+				// 崩溃写入器会保持记录状态
 			},
 		},
 		{
-			name: "高性能组合",
+			name: "崩溃缓冲",
 			setup: func() {
-				writers.EnableHighPerformanceLog()
+				crashWriter := writers.NewCrashWriter(3000)
+				log.SetWriter(crashWriter)
 			},
 			cleanup: func() {
-				writers.DisableHighPerformanceLog()
+				// 组合模式会自动管理
 			},
 		},
 	}

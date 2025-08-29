@@ -1,13 +1,13 @@
 # go-log-writer
 
-🚀 **高性能日志扩展库** - 为 [go-log](https://github.com/xpwu/go-log) 提供多种高性能Writer实现
+🚀 **高性能日志扩展库** - 为 [go-log](https://github.com/xpwu/go-log) 提供高性能Writer实现
 
 ## ✨ 特性
 
-- 🔥 **AsyncWriter**: 异步批量写入，支持百万级TPS
-- 💾 **CrashWriter**: 崩溃日志转储，只在需要时保存日志 
-- ⚡ **零侵入**: 完全兼容go-log，只需一行代码切换
-- 🛡️ **生产就绪**: 包含背压控制、优雅关闭、错误处理
+- 🔥 **AsyncWriter**: 异步批量写入，支持高并发
+- 💾 **CrashWriter**: 崩溃日志转储，内存缓冲按需保存
+- ⚡ **零侵入**: 完全兼容go-log，直接替换Writer
+- 🛡️ **生产就绪**: 背压控制、优雅关闭、数据不丢失
 
 ## 📦 安装
 
@@ -17,38 +17,8 @@ go get github.com/langgexyz/go-log-writer
 
 ## 🎯 快速开始
 
-### CrashWriter - 崩溃日志
-
-只在需要时才保存日志到文件，平时零IO开销：
-
-```go
-package main
-
-import (
-    "github.com/xpwu/go-log/log"
-    "github.com/langgexyz/go-log-writer/writers"
-)
-
-func main() {
-    // 一行代码启用崩溃日志
-    writers.EnableCrashLog() 
-    
-    // 正常使用日志，完全不需要改变现有代码
-    log.Info("应用启动")
-    log.Debug("调试信息") 
-    log.Error("错误信息")
-    
-    // 发生异常时触发转储
-    writers.CrashDump("系统异常")
-    
-    // 支持信号触发: kill -USR1 <pid>
-}
-```
-
 ### AsyncWriter - 高性能异步日志
 
-实现百万级TPS的异步日志：
-
 ```go
 package main
 
@@ -58,163 +28,159 @@ import (
 )
 
 func main() {
-    // 启用异步高性能日志
-    writers.EnableAsyncLog()
-    defer writers.DisableAsyncLog()
+    // 创建异步写入器
+    asyncWriter := writers.NewAsyncWriter(log.Writer())
+    defer asyncWriter.Close()
+    
+    // 设置为日志输出
+    log.SetWriter(asyncWriter)
     
     // 正常使用，性能自动提升
-    for i := 0; i < 1000000; i++ {
+    for i := 0; i < 100000; i++ {
         log.Info("高性能日志", i)
     }
-    
-    // 查看统计信息
-    writes, dropped, bytes := writers.GetAsyncStats()
-    log.Info("统计: 写入%d, 丢弃%d, 字节%d", writes, dropped, bytes)
 }
 ```
 
-### 组合使用 - 高性能+崩溃转储
+### CrashWriter - 崩溃日志
 
-同时获得高性能和崩溃转储功能：
+内存缓冲，只在需要时保存日志：
 
 ```go
 package main
 
 import (
+    "time"
     "github.com/xpwu/go-log/log"
     "github.com/langgexyz/go-log-writer/writers"
 )
 
 func main() {
-    // 同时启用高性能和崩溃日志
-    writers.EnableHighPerformanceLog()
-    defer writers.DisableHighPerformanceLog()
+    // 创建崩溃写入器：保存1000条日志
+    crashWriter := writers.NewCrashWriter(1000)
+    log.SetWriter(crashWriter)
     
-    // 享受百万TPS + 崩溃保护
-    log.Info("最佳实践：高性能+安全")
+    // 正常日志（只在内存中）
+    log.Info("应用启动")
+    log.Error("发生错误")
+    
+    // 手动触发转储
+    crashWriter.Dump("系统异常")
 }
 ```
-
-## 📊 性能对比
-
-| Writer类型 | TPS | 内存使用 | IO方式 | 适用场景 |
-|------------|-----|----------|--------|----------|
-| **标准同步** | ~10K | 低 | 同步IO | 一般应用 |
-| **AsyncWriter** | ~800K | 中等 | 异步批量 | 高并发应用 |
-| **CrashWriter** | ~50K | 低 | 按需IO | 调试/监控 |
-| **组合模式** | ~700K | 中等 | 混合 | 生产环境 |
 
 ## 🛠️ 高级配置
 
-### 自定义AsyncWriter配置
+### 自定义AsyncWriter
 
 ```go
 config := writers.AsyncConfig{
-    BufferSize: 100000,              // 缓冲区大小
-    BatchSize:  2000,                // 批量写入大小  
-    FlushTime:  5 * time.Millisecond, // 刷新间隔
+    BufferSize:           50000,                    // 缓冲区大小
+    BatchSize:            1000,                     // 批量写入大小  
+    FlushTime:            10 * time.Millisecond,    // 刷新间隔
+    BackpressureStrategy: writers.DefaultBlockWriteStrategy, // 背压策略
+    MaxBufferSize:        200000,                   // 最大缓冲区
 }
 
-writers.EnableAsyncLogWithConfig(config)
+asyncWriter := writers.NewAsyncWriterWithConfig(log.Writer(), config)
+defer asyncWriter.Close()
+log.SetWriter(asyncWriter)
 ```
 
-### 自定义CrashWriter配置
+### 背压策略
 
 ```go
-// 30秒窗口，输出到stderr
-crashWriter := writers.NewCrashWriter(30*time.Second, os.Stderr)
-log.SetWriter(crashWriter)
+// 阻塞写入（推荐，确保数据不丢失）
+writers.DefaultBlockWriteStrategy
 
-// 手动触发转储
-crashWriter.Dump("自定义转储原因")
+// 动态扩容（内存可能增长）
+writers.DefaultExpandBufferStrategy
+
+// 返回错误（让调用者处理）
+writers.DefaultReturnErrorStrategy
 ```
 
 ## 🎪 使用场景
 
-### 1. 高并发Web服务
-
-```go
-// 处理百万级请求
-writers.EnableAsyncLog()
-
-func handleRequest(w http.ResponseWriter, r *http.Request) {
-    log.Info("处理请求", r.URL.Path)  // 不会阻塞
-    // ... 业务逻辑
-}
-```
-
-### 2. 微服务调试
-
-```go
-// 只在出问题时保存日志
-writers.EnableCrashLog()
-
-func businessLogic() error {
-    log.Debug("执行业务逻辑") 
-    if err := doSomething(); err != nil {
-        log.Error("业务失败", err)
-        writers.CrashDump("业务异常") // 保存最近10分钟日志
-        return err
-    }
-    return nil
-}
-```
-
-### 3. 生产环境最佳实践
+### 高并发Web服务
 
 ```go
 func main() {
-    // 同时启用高性能和崩溃保护
-    writers.EnableHighPerformanceLog()
-    defer writers.DisableHighPerformanceLog()
+    asyncWriter := writers.NewAsyncWriter(log.Writer())
+    defer asyncWriter.Close()
+    log.SetWriter(asyncWriter)
     
-    // 设置错误自动转储
-    defer writers.DumpOnPanic()
+    http.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+        log.Info("处理请求", r.URL.Path)  // 不会阻塞
+        // 业务逻辑...
+    })
     
-    // 业务代码...
+    http.ListenAndServe(":8080", nil)
 }
 ```
 
-## 🔧 信号控制
+### 调试和监控
 
-支持通过系统信号控制：
+```go
+func main() {
+    // 缓冲最近5000条日志
+    crashWriter := writers.NewCrashWriter(5000)
+    log.SetWriter(crashWriter)
+    
+    defer func() {
+        if r := recover(); r != nil {
+            crashWriter.Dump("程序panic")
+            panic(r)
+        }
+    }()
+    
+    // 业务逻辑...
+    if err := businessLogic(); err != nil {
+        crashWriter.Dump("业务异常")
+    }
+}
+```
 
-```bash
-# 手动触发崩溃转储
-kill -USR1 <pid>
+### 组合使用
 
-# 切换崩溃日志开关  
-kill -USR2 <pid>
-
-# 程序退出时自动转储
-kill -TERM <pid>
+```go
+func main() {
+    // 高性能 + 崩溃保护
+    asyncWriter := writers.NewAsyncWriter(log.Writer())
+    defer asyncWriter.Close()
+    
+    crashWriter := writers.NewCrashWriter(2000)
+    log.SetWriter(crashWriter)
+    
+    // 享受高性能和崩溃保护
+    log.Info("最佳实践")
+}
 ```
 
 ## 🧪 测试
 
-运行测试：
-
 ```bash
-go test ./...
-```
+# 运行测试
+go test ./tests/...
 
-运行基准测试：
+# 运行基准测试
+go test -bench=. ./tests/
 
-```bash
-go test -bench=. ./tests
+# 运行演示
+go run examples/async/main.go
+go run examples/crash/main.go
 ```
 
 ## 📁 项目结构
 
 ```
 go-log-writer/
-├── writers/           # 核心Writer实现
-│   ├── crash_writer.go   # 崩溃日志Writer
-│   └── async_writer.go   # 异步高性能Writer
-├── examples/          # 使用示例
-├── tests/            # 测试文件
-├── cmd/              # 命令行工具
-└── README.md         # 项目文档
+├── writers/              # 核心Writer实现
+│   ├── async_writer.go   # 异步高性能Writer
+│   └── crash_writer.go   # 崩溃日志Writer
+├── examples/             # 使用示例
+├── tests/               # 测试文件
+└── cmd/demo/            # 演示工具
 ```
 
 ## 🤝 贡献
@@ -231,5 +197,4 @@ MIT License
 
 ---
 
-**🎯 简单一行代码，性能提升百倍！**
-
+**🎯 简单直接，高性能日志解决方案**
